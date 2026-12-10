@@ -1762,7 +1762,7 @@ function presUpdate() {
 // before it acts; on does what "hey Grok Bot" does (open the Grok Bot app, which takes the mic).
 const ADDR_MODES = ['off', 'shadow', 'on'];
 const ADDR = { minContactSec: 0.3, cooldownSec: 20 };
-const addr = { mode: (() => { const q = Q.get('addressed'); let m = null; try { m = localStorage.getItem('grokbot.addressed'); } catch (e) {} return ADDR_MODES.includes(q) ? q : ADDR_MODES.includes(m) ? m : 'shadow'; })(),
+const addr = { mode: (() => { const q = Q.get('addressed'); let m = null; try { m = localStorage.getItem('grokbot.addressed'); } catch (e) {} return ADDR_MODES.includes(q) ? q : ADDR_MODES.includes(m) ? m : 'on'; })(),
   seq: 0, acted: 0, lastAt: -99, last: null };
 function addrView() { return { mode: addr.mode, seq: addr.seq, acted: addr.acted, last: addr.last }; }
 function addrCheck() {

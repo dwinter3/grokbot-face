@@ -31,7 +31,8 @@ const res = []; const ok = (name, pass, info) => res.push({ name, pass: !!pass, 
   const face = { cx: 0.5, cy: 0.4, w: 0.2, h: 0.25, x0: 0.4, y0: 0.27, x1: 0.6, y1: 0.53 };
   const talk = async (on, contact) => { await p.evaluate(([on, c, f]) => grokbot.sim({ mic: true, loud: on, faces: [Object.assign({}, f, { jawAct: on ? 0.08 : 0 })], contact: c, contactSeq: c ? 9 : 9 }), [on, contact, face]); };
   st = await call('state');
-  ok('addressed defaults to shadow', st.sense.addressed.mode === 'shadow' && st.sense.addressed.seq === 0, st.sense.addressed);
+  ok('addressed defaults to on', st.sense.addressed.mode === 'on' && st.sense.addressed.seq === 0, st.sense.addressed);
+  await call('addressed', { mode: 'shadow' });   // the counting checks below must not launch Grok Bot in the test page
   await talk(true, false); await p.waitForTimeout(1200);             // talking while looking away (a call, someone else)
   st = await call('state');
   ok('talking while looking away does not count', st.sense.addressed.seq === 0, st.sense.addressed);

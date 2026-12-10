@@ -157,7 +157,7 @@ Or just run `scripts/setup.sh deploy`. Details are in [usage-feed/README.md](usa
 
 With camera sensing on, the face notices when you look at it: head turned toward the tablet, eyes centred, held for about a third of a second. The eyes perk up, and a longer look gets a warm look back. Glances and blinks don't count. It is a fixed on-device rule (`sense/attn.mjs`), and nothing leaves the tablet; with the Face API on, `state` reports `sense.contact` and the raw head and eye numbers.
 
-Starting to talk while looking at it counts as talking *to* Grok Bot (no wake word). This ships in `shadow` mode, which only counts. Set `addressed` to `on` (Face API tool or `?addressed=on`) to open Grok Bot the way "hey Grok Bot" does.
+Starting to talk while looking at it counts as talking *to* Grok Bot, with no wake word. It opens Grok Bot the way "hey Grok Bot" does. Use `addressed` `off` (Face API tool or `?addressed=off`) to stop it, or `shadow` to only count.
 
 ## 🎛️ Face API (v1.20, opt-in)
 
