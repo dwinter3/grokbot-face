@@ -9,7 +9,7 @@ const res = []; const ok = (name, pass, info) => res.push({ name, pass: !!pass, 
   await p.goto(`${base}/index.html?adv=0`); await p.waitForTimeout(600);
   const call = (tool, args) => p.evaluate(([t, a]) => JSON.parse(grokbotApi.call(JSON.stringify({ tool: t, args: a }))), [tool, args]);
   await p.evaluate(() => { grokbot.wake(); grokbot.calm(); });
-  let st = await call('state');
+  let st = await call('state'); let r;
   ok('state has a sense block once sensing is simulated', st.ok && 'sense' in st, st.sense);
   await p.evaluate(() => grokbot.sim({ cam: true, faces: [{ cx: 0.5, cy: 0.4, w: 0.2, h: 0.25, x0: 0.4, y0: 0.27, x1: 0.6, y1: 0.53 }], contact: false, contactSeq: 0 }));
   await p.waitForTimeout(800);
@@ -27,6 +27,29 @@ const res = []; const ok = (name, pass, info) => res.push({ name, pass: !!pass, 
   await p.waitForTimeout(800);
   const after = (await p.evaluate(() => grokbotApi._peek())).cur;
   ok('looking away relaxes the face', after.eh < perk.eh && after.happy < 0.2, after);
+  // addressed speech: talking (voice + mouth moving) while looking = "he means me"
+  const face = { cx: 0.5, cy: 0.4, w: 0.2, h: 0.25, x0: 0.4, y0: 0.27, x1: 0.6, y1: 0.53 };
+  const talk = async (on, contact) => { await p.evaluate(([on, c, f]) => grokbot.sim({ mic: true, loud: on, faces: [Object.assign({}, f, { jawAct: on ? 0.08 : 0 })], contact: c, contactSeq: c ? 9 : 9 }), [on, contact, face]); };
+  st = await call('state');
+  ok('addressed defaults to shadow', st.sense.addressed.mode === 'shadow' && st.sense.addressed.seq === 0, st.sense.addressed);
+  await talk(true, false); await p.waitForTimeout(1200);             // talking while looking away (a call, someone else)
+  st = await call('state');
+  ok('talking while looking away does not count', st.sense.addressed.seq === 0, st.sense.addressed);
+  await talk(false, false); await p.waitForTimeout(2200);
+  await talk(false, true); await p.waitForTimeout(600);              // look first
+  await talk(true, true); await p.waitForTimeout(1200);              // then talk
+  st = await call('state');
+  ok('talking while looking counts once (shadow, no action)', st.sense.addressed.seq === 1 && st.sense.addressed.acted === 0, st.sense.addressed);
+  await talk(false, true); await p.waitForTimeout(2200); await talk(true, true); await p.waitForTimeout(1200);
+  st = await call('state');
+  ok('cooldown: a second sentence right after does not count again', st.sense.addressed.seq === 1, st.sense.addressed);
+  await p.evaluate(() => grokbot.sim({ contact: false, contactSeq: 10, loud: false })); await p.waitForTimeout(2200);
+  r = await call('addressed', { mode: 'bogus' });
+  ok('addressed rejects unknown modes', !r.ok, r);
+  r = await call('addressed', { mode: 'off' });
+  ok('addressed mode can be switched', r.ok && r.addressed.mode === 'off', r);
+  r = await call('addressed', { mode: 'shadow' });
+  ok('shadow mode can be restored', r.ok && r.addressed.mode === 'shadow', r);
   ok('no page errors', errs.length === 0, errs);
   await b.close();
   const bad = res.filter(r => !r.pass);

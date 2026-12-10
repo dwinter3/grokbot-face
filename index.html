@@ -1723,6 +1723,7 @@ function presUpdate() {
     if (!voice && pres.pauseAt && now - pres.pauseAt > PRES.pauseNodSec && now - pres.nodAt > 1.2) { pres.nodAt = now; pres.pauseAt = 0; }
     if (now > pres.curiousNext) { if (pres.curiousNext && !move) presTrigger('curious tilt', 'curious'); pres.curiousNext = now + rnd(...PRES.curiousEvery); }
   }
+  if (!wasTalking && pres.talking) addrCheck();                     // v1.21: started talking while looking at me?
   if (wasTalking && !pres.talking) presTrigger('mm-hm', 'mmhm');
   pres.voiceOn = voice;
   // ---- music
@@ -1756,6 +1757,24 @@ function presUpdate() {
     }
   }
 }
+// ---- v1.21 addressed speech: eye contact + talking = "he must mean me". A fixed rule; the mode
+// decides what happens. shadow (default) only counts, so the rule can be checked against real days
+// before it acts; on does what "hey Grok Bot" does (open the Grok Bot app, which takes the mic).
+const ADDR_MODES = ['off', 'shadow', 'on'];
+const ADDR = { minContactSec: 0.3, cooldownSec: 20 };
+const addr = { mode: (() => { const q = Q.get('addressed'); let m = null; try { m = localStorage.getItem('grokbot.addressed'); } catch (e) {} return ADDR_MODES.includes(q) ? q : ADDR_MODES.includes(m) ? m : 'shadow'; })(),
+  seq: 0, acted: 0, lastAt: -99, last: null };
+function addrView() { return { mode: addr.mode, seq: addr.seq, acted: addr.acted, last: addr.last }; }
+function addrCheck() {
+  if (addr.mode === 'off' || !SENSE.cam || !SENSE.contact) return false;
+  const contactFor = now - sv.contactAt;
+  if (contactFor < ADDR.minContactSec || now - addr.lastAt < ADDR.cooldownSec || rps.on || sleeping) return false;
+  addr.seq++; addr.lastAt = now;
+  addr.last = { contactFor: +contactFor.toFixed(1), mode: addr.mode, at: Date.now() };
+  if (addr.mode === 'on') { addr.acted++; move = null; play('wakeword'); sv.launchAt = now + 0.8; }
+  return true;
+}
+
 function presApply(s) {                                            // continuous poses, blended by the springs
   if (!SENSE.ready || sleeping) return;
   const faces = SENSE.cam ? (SENSE.faces || []) : [];
@@ -2066,14 +2085,16 @@ const API_TOOLS = {
   say: 'Caption and talk. {text<=240, dur?, caption?:true, talk?:true, audio_base64?(mp3)}',
   scene: 'Bespoke drawing code, run every frame: body of function(c, t, W, H, U, face). Canvas 2D only. {code<=20000 chars, dur<=30}',
   clear: 'Stop every API effect now.',
-  state: 'Current theme, sleep, move, API effects, built-in moves, canvas size.',
+  state: 'Current theme, sleep, move, API effects, built-in moves, canvas size, sensing (eye contact, addressed speech).',
+  addressed: 'Eye contact + talking = "he means me". {mode: "off"|"shadow"|"on"}. shadow only counts; on opens Grok Bot like the wake word.',
   tools: 'This list.',
 };
 function apiCall(tool, a) {
   a = a && typeof a === 'object' ? a : {};
   if (tool === 'tools') return { ok: true, tools: API_TOOLS };
-  if (tool === 'state') return { ok: true, theme, sleeping, move: move && move.name, rps: !!rps.on, api: { active: apiActive(), pose: !!API.pose, anim: !!API.anim, say: !!API.say, scene: !!API.scene, artifacts: [...API.arts.keys()], sceneErr: API.sceneErr }, moves: Object.keys(M), canvas: { W, H, U }, calls: API.calls, sense: SENSE.ready ? { cam: !!SENSE.cam, mic: !!SENSE.mic, faces: (SENSE.faces || []).length, contact: !!SENSE.contact, contactSeq: SENSE.contactSeq || 0, contactFor: SENSE.contact ? +(now - sv.contactAt).toFixed(1) : 0, looking: !!SENSE.lookingRaw, att: SENSE.att ? { yaw: +SENSE.att.yaw.toFixed(2), pitch: +SENSE.att.pitch.toFixed(2), gx: +SENSE.att.gx.toFixed(2), gy: +SENSE.att.gy.toFixed(2) } : null, loud: !!SENSE.loud } : null };
+  if (tool === 'state') return { ok: true, theme, sleeping, move: move && move.name, rps: !!rps.on, api: { active: apiActive(), pose: !!API.pose, anim: !!API.anim, say: !!API.say, scene: !!API.scene, artifacts: [...API.arts.keys()], sceneErr: API.sceneErr }, moves: Object.keys(M), canvas: { W, H, U }, calls: API.calls, sense: SENSE.ready ? { cam: !!SENSE.cam, mic: !!SENSE.mic, faces: (SENSE.faces || []).length, contact: !!SENSE.contact, contactSeq: SENSE.contactSeq || 0, contactFor: SENSE.contact ? +(now - sv.contactAt).toFixed(1) : 0, looking: !!SENSE.lookingRaw, addressed: addrView(), att: SENSE.att ? { yaw: +SENSE.att.yaw.toFixed(2), pitch: +SENSE.att.pitch.toFixed(2), gx: +SENSE.att.gx.toFixed(2), gy: +SENSE.att.gy.toFixed(2) } : null, loud: !!SENSE.loud } : null };
   if (tool === 'clear') { for (const k of ['pose', 'anim', 'look', 'col', 'scene']) API[k] = null; if (API.say) API.say.dur = 0; API.arts.clear(); return { ok: true }; }
+  if (tool === 'addressed') { if (!ADDR_MODES.includes(a.mode)) return { ok: false, error: 'mode must be off, shadow or on' }; addr.mode = a.mode; try { localStorage.setItem('grokbot.addressed', a.mode); } catch (e) {} return { ok: true, addressed: addrView() }; }
   if (rps.on) return { ok: false, error: 'busy: rock-paper-scissors in progress' };
   API.calls++; API.lastTool = tool; API.lastAt = now;
   if (tool === 'pose') { apiWake(); API.pose = { v: apiFlat(a.pose || a), start: now, dur: apiDur(a.dur, 3), k: a.k ? clamp(apiNum(a.k, 10), 2, 40) : 0, noBlink: !!a.noBlink }; return { ok: true, fields: Object.keys(API.pose.v) }; }
