@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- v1.21 eye contact (`sense/attn.mjs`): the face knows when you look at it. Head turn comes from three face points (nose tip vs. outer eye corners, roll removed) and eye direction from the eyeLook* blendshapes. "Contact" means roughly frontal, eyes centred and close enough, held for 0.35 s; it ends after 0.6 s of looking away, so blinks and glances don't break it.
+  - On contact the eyes perk up, and a look held past 2.5 s gets a warm look back. The Face API `state` tool reports `sense.contact`, the episode count, how long contact has lasted, and the raw yaw, pitch and gaze numbers for tuning.
+  - Only those numbers leave the detection worker; nothing is stored or sent. Tests: `tests/v121-attention.mjs` (node) and `tests/v121-attention-page.js`.
 - Rock-paper-scissors: after a throw is read, phase `showdown` (same 2.7 s as the old text reveal) shows both hands side by side, labeled YOU and GROK, then a clash. Rock smashes scissors, paper wraps rock, scissors cut paper, and a tie bumps and rebounds. A YOU WIN / GROK WINS / TIE banner comes in with the hit. The score line ticks after that, at `RPS.scoreAt`. Who won, and when the game ends, are unchanged. A swipe still ends the game.
 - Debug: `?rpsReveal=rock,scissors` jumps straight into that showdown (player throw, bot throw). `&rpsAt=1.6` freezes the phase clock so it can be screenshotted. `tests/v119-rps-showdown.js`.
 

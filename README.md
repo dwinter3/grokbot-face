@@ -153,6 +153,10 @@ npx wrangler@4 deploy
 Or just run `scripts/setup.sh deploy`. Details are in [usage-feed/README.md](usage-feed/README.md).
 </details>
 
+## 👀 Eye contact (v1.21)
+
+With camera sensing on, the face notices when you look at it: head turned toward the tablet, eyes centred, held for about a third of a second. The eyes perk up, and a longer look gets a warm look back. Glances and blinks don't count. It is a fixed on-device rule (`sense/attn.mjs`), and nothing leaves the tablet; with the Face API on, `state` reports `sense.contact` and the raw head and eye numbers.
+
 ## 🎛️ Face API (v1.20, opt-in)
 
 Lets an agent drive the face live, with no app reload. It is off unless the build sets `FACE_API_TOKEN`:

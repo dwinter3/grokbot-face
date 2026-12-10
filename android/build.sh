@@ -31,7 +31,7 @@ VJARS="$OUT/vendor/vosk/classes.jar:$OUT/vendor/jna/classes.jar"
 ROOT=$HERE/..
 [ -f "$ROOT/sense/mp/models/face_landmarker.task" ] || "$ROOT/sense/fetch-mediapipe.sh"
 rm -rf "$SRC/assets"; mkdir -p "$SRC/assets/mp/wasm" "$SRC/assets/mp/models"
-cp "$ROOT/index.html" "$ROOT/sense/sense.mjs" "$ROOT/sense/mic-worklet.js" "$ROOT/sense/detect-worker.js" "$SRC/assets/"
+cp "$ROOT/index.html" "$ROOT/sense/sense.mjs" "$ROOT/sense/attn.mjs" "$ROOT/sense/mic-worklet.js" "$ROOT/sense/detect-worker.js" "$SRC/assets/"
 cp "$ROOT/sense/mp/vision_bundle.mjs" "$SRC/assets/mp/"
 cp "$ROOT/sense/mp/wasm/vision_wasm_internal.js" "$ROOT/sense/mp/wasm/vision_wasm_internal.wasm" "$SRC/assets/mp/wasm/"
 cp "$ROOT/sense/mp/models/"*.task "$SRC/assets/mp/models/"

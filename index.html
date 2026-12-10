@@ -1631,7 +1631,7 @@ function faceCenter() { return lay || layout(); }
 const SENSE = { ready: false, cam: false, mic: false, faces: [] };
 let debug = Q.get('debug') === '1';
 const sv = { lastFaceAt: -999, smiling: false, jawOpen: false, close: false, blinkPrev: false, cd: {},
-  clapSeq: 0, waveSeq: 0, beatSeq: 0, wakeSeq: 0, launchAt: 0, jawOpenAt: 0, jawFired: false, bobAt: -9, glanceIdx: 0, glanceNext: 0, pending: null, perkLook: 0 };
+  clapSeq: 0, waveSeq: 0, beatSeq: 0, wakeSeq: 0, launchAt: 0, jawOpenAt: 0, jawFired: false, bobAt: -9, glanceIdx: 0, glanceNext: 0, pending: null, perkLook: 0, contactSeq: 0, contactAt: -9 };
 const cool = (k, sec) => { if ((sv.cd[k] || -99) > now) return false; sv.cd[k] = now + sec; return true; };
 const engaged = () => now - sv.lastFaceAt < 90;
 // camera frames are unmirrored: a person on the image's left stands to the screen's right
@@ -1760,6 +1760,12 @@ function presApply(s) {                                            // continuous
   if (!SENSE.ready || sleeping) return;
   const faces = SENSE.cam ? (SENSE.faces || []) : [];
   if (pres.state === 'present' && !move) { s.L.h *= 1.04; s.R.h *= 1.04; }   // attentive
+  if (SENSE.contactSeq !== sv.contactSeq) { sv.contactSeq = SENSE.contactSeq; sv.contactAt = now; lastInput = now; }
+  if (SENSE.contact && SENSE.cam && !move) {                       // v1.21 eye contact: "you mean me?"
+    const k = now - sv.contactAt, perk = k < 0.5 ? Math.sin(k / 0.5 * Math.PI) : 0;
+    s.L.h *= 1.05 + 0.12 * perk; s.R.h *= 1.05 + 0.12 * perk; s.fy -= 2 * perk; s.fs *= 1.02;
+    if (k > 2.5) { s.L.happy = Math.max(s.L.happy, 0.3); s.R.happy = Math.max(s.R.happy, 0.3); }   // a warm look back
+  }
   if (pres.state === 'leaving' && !move) {                         // sad: watch the spot they left, droopy eyes
     const t = now - pres.leftAt, k = clamp(t / 1.5, 0, 1) * (1 - clamp((t - PRES.sadSec + 3) / 3, 0, 1));
     if (pres.lastPos && t < 6) { const l = faceLook(pres.lastPos); s.lx = l.x; s.ly = l.y + 0.2; }
@@ -1876,7 +1882,7 @@ function drawDebug() {
     `render ${perfStats ? perfStats.fps.toFixed(1) + ' fps  p50 ' + perfStats.p50.toFixed(1) + ' p90 ' + perfStats.p90.toFixed(1) + ' p99 ' + perfStats.p99.toFixed(1) + ' ms  jank ' + perfStats.jank.toFixed(1) + '%' : '...'}  canvas ${W}x${H}  detect ${(S.detMs || 0).toFixed(1)}ms (main ${(S.mainBlockMs || 0).toFixed(1)}ms)`,
     `presence ${pres.state} ${(now - pres.since).toFixed(0)}s${pres.talking ? ' TALKING' : ''}${pres.music ? ' MUSIC' : ''}${pres.leanIn ? ' LEAN-IN' : ''}${pres.drowsy ? ' DROWSY' : ''}${(S.faces || []).length > 1 ? ' COMPANY' : ''}  jawAct ${f3(S.faces && S.faces[0] && S.faces[0].jawAct)}  bright ${f2(S.bright)}  last: ${pres.lastTrigger || '-'} ${pres.lastTriggerAt ? (now - pres.lastTriggerAt).toFixed(0) + 's ago' : ''}`,
     `wake ${S.wakeEngine || '-'}  partial "${S.wakePartial || ''}"  last "${S.wakeLast || ''}" ${f2(S.wakeConf)}  hits ${S.wakeSeq || 0}`,
-    `theme ${theme}${theme === 'chars' ? ' [' + cast.map(c => c.name).join(', ') + ']' : ''}  ${sleeping ? 'asleep' : 'awake'}  move ${move ? move.name : '-'}  engaged ${engaged() ? 'Y' : 'n'}`,
+    `theme ${theme}${theme === 'chars' ? ' [' + cast.map(c => c.name).join(', ') + ']' : ''}  ${sleeping ? 'asleep' : 'awake'}  move ${move ? move.name : '-'}  engaged ${engaged() ? 'Y' : 'n'}  contact ${S.contact ? 'Y' : 'n'} #${S.contactSeq || 0}${S.att ? ` yaw ${f2(S.att.yaw)} pitch ${f2(S.att.pitch)} gaze ${f2(S.att.gx)},${f2(S.att.gy)}` : ''}`,
     S.err ? `err ${S.err}` : '',
   ].filter(Boolean);
   const fs = 1.9 * U; ctx.font = `${fs}px ui-monospace,Menlo,monospace`; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
@@ -2066,7 +2072,7 @@ const API_TOOLS = {
 function apiCall(tool, a) {
   a = a && typeof a === 'object' ? a : {};
   if (tool === 'tools') return { ok: true, tools: API_TOOLS };
-  if (tool === 'state') return { ok: true, theme, sleeping, move: move && move.name, rps: !!rps.on, api: { active: apiActive(), pose: !!API.pose, anim: !!API.anim, say: !!API.say, scene: !!API.scene, artifacts: [...API.arts.keys()], sceneErr: API.sceneErr }, moves: Object.keys(M), canvas: { W, H, U }, calls: API.calls };
+  if (tool === 'state') return { ok: true, theme, sleeping, move: move && move.name, rps: !!rps.on, api: { active: apiActive(), pose: !!API.pose, anim: !!API.anim, say: !!API.say, scene: !!API.scene, artifacts: [...API.arts.keys()], sceneErr: API.sceneErr }, moves: Object.keys(M), canvas: { W, H, U }, calls: API.calls, sense: SENSE.ready ? { cam: !!SENSE.cam, mic: !!SENSE.mic, faces: (SENSE.faces || []).length, contact: !!SENSE.contact, contactSeq: SENSE.contactSeq || 0, contactFor: SENSE.contact ? +(now - sv.contactAt).toFixed(1) : 0, looking: !!SENSE.lookingRaw, att: SENSE.att ? { yaw: +SENSE.att.yaw.toFixed(2), pitch: +SENSE.att.pitch.toFixed(2), gx: +SENSE.att.gx.toFixed(2), gy: +SENSE.att.gy.toFixed(2) } : null, loud: !!SENSE.loud } : null };
   if (tool === 'clear') { for (const k of ['pose', 'anim', 'look', 'col', 'scene']) API[k] = null; if (API.say) API.say.dur = 0; API.arts.clear(); return { ok: true }; }
   if (rps.on) return { ok: false, error: 'busy: rock-paper-scissors in progress' };
   API.calls++; API.lastTool = tool; API.lastAt = now;
@@ -2117,7 +2123,7 @@ function apiCall(tool, a) {
 }
 const API_CODE = /*FACE_API_CODE*/false;
 window.grokbotApi = {
-  _peek() { return JSON.parse(JSON.stringify({ pose: API.pose && { v: API.pose.v, dur: API.pose.dur }, osc: API.anim ? API.anim.osc : [], arts: [...API.arts].map(([id, x]) => ({ id, base: x.base, color: x.color })), sayLen: API.say ? API.say.text.length : 0, cur: { fs: cur.fs, happy: cur.L.happy } })); },   // read-only, for tests
+  _peek() { return JSON.parse(JSON.stringify({ pose: API.pose && { v: API.pose.v, dur: API.pose.dur }, osc: API.anim ? API.anim.osc : [], arts: [...API.arts].map(([id, x]) => ({ id, base: x.base, color: x.color })), sayLen: API.say ? API.say.text.length : 0, cur: { fs: cur.fs, happy: cur.L.happy, eh: cur.L.h } })); },   // read-only, for tests
   call(json) { try { const r = JSON.parse(json); return JSON.stringify(apiCall(String(r.tool || ''), r.args)); } catch (e) { return JSON.stringify({ ok: false, error: 'bad request: ' + String(e && e.message || e).slice(0, 120) }); } } };
 
 function frame(ms) {

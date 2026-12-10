@@ -5,6 +5,7 @@
 // Nothing is recorded, stored, or sent anywhere (the page CSP and the app's
 // request interceptor also block every non-local request).
 
+import { attention, looking, contactStep, newContact } from './attn.mjs';   // v1.21 eye contact
 const BASE = new URL('./', import.meta.url).href;
 const CAM_FPS = 12;   // v1.4: 12 Hz is plenty for gaze/presence; filtered + springs fill the gaps
 
@@ -17,6 +18,7 @@ export function init(S) {
     micRms: 0, micFloor: 0.002, micEnvS: 0, micEnvF: 0, loud: false, clapAt: 0,
     beat: false, bpm: 0, beatAt: 0, beatSeq: 0, clapSeq: 0, waveSeq: 0,
     wakeSeq: 0, wakeEngine: '', wakePartial: '', wakeLast: '', wakeConf: 0, micNative: false,
+    contact: false, contactSeq: 0, contactSince: 0, att: null, lookingRaw: false,
   });
 
   let stream = null, video = null, faceLm = null, gestRec = null, loading = null;
@@ -154,6 +156,7 @@ export function init(S) {
     };
   }
   const mkTrack = () => ({ cx: oneEuro(1.2, 2.0), cy: oneEuro(1.2, 2.0), w: oneEuro(0.8, 1.0), h: oneEuro(0.8, 1.0) });
+  const contactSt = newContact();   // v1.21 eye contact hysteresis
   let tracks = [];          // [{cx,cy,w,h filters, last:{cx,cy}, jaw, jawAct}]
   const rollF = oneEuro(1.0, 0.8);
 
@@ -205,7 +208,7 @@ export function init(S) {
       const a = lm[33], b = lm[263];
       faces.push({ x0, y0, x1, y1, jaw: bs.jawOpen || 0, smile: ((bs.mouthSmileLeft || 0) + (bs.mouthSmileRight || 0)) / 2,
         blinkL: bs.eyeBlinkLeft || 0, blinkR: bs.eyeBlinkRight || 0, squint: ((bs.eyeSquintLeft || 0) + (bs.eyeSquintRight || 0)) / 2,
-        roll: Math.atan2(b.y - a.y, b.x - a.x) });
+        roll: Math.atan2(b.y - a.y, b.x - a.x), att: attention(lm, bs) });
     });
     let hand;
     if (gestRec && wantHands(T())) {
@@ -253,7 +256,10 @@ export function init(S) {
       const f = faces[0]; S.faceAt = now;
       S.smile = f.smile; S.jaw = f.jaw; S.blinkL = f.blinkL; S.blinkR = f.blinkR; S.squint = f.squint;
       S.roll = rollF(f.roll, now);                   // image coords (unmirrored)
-    } else { S.smile = S.jaw = S.blinkL = S.blinkR = 0; S.roll = 0; }
+      S.att = f.att || null; S.lookingRaw = looking(f.att, f.w);
+    } else { S.smile = S.jaw = S.blinkL = S.blinkR = 0; S.roll = 0; S.att = null; S.lookingRaw = false; }
+    contactStep(contactSt, S.lookingRaw, now);       // v1.21: looking at the tablet, with hysteresis
+    S.contact = contactSt.on; S.contactSeq = contactSt.seq; S.contactSince = contactSt.since;
 
     if (raw.hand !== undefined) {
       const h = raw.hand, hs = S.handStats;
