@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (web != null) { web.onResume(); FaceWeb.senseStart(web); }
+        if (web != null) { web.onResume(); FaceWeb.senseStart(web); FaceApi.attach(web); }
         if (mic != null) mic.setActive(true);
         hideBars();
     }
@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         // camera + mic released whenever we're not in front
         if (mic != null) mic.setActive(false);
-        if (web != null) { FaceWeb.senseStop(web); web.onPause(); }
+        if (web != null) { FaceApi.detach(web); FaceWeb.senseStop(web); web.onPause(); }
         super.onPause();
     }
 
