@@ -153,6 +153,49 @@ npx wrangler@4 deploy
 Or just run `scripts/setup.sh deploy`. Details are in [usage-feed/README.md](usage-feed/README.md).
 </details>
 
+## 👀 Eye contact (v1.21)
+
+With camera sensing on, the face notices when you look at it: head turned toward the tablet, eyes centred, held for about a third of a second. The eyes perk up, and a longer look gets a warm look back. Glances and blinks don't count. It is a fixed on-device rule (`sense/attn.mjs`), and nothing leaves the tablet; with the Face API on, `state` reports `sense.contact` and the raw head and eye numbers.
+
+Starting to talk while looking at it counts as talking *to* Grok Bot, with no wake word. It opens Grok Bot the way "hey Grok Bot" does. Use `addressed` `off` (Face API tool or `?addressed=off`) to stop it, or `shadow` to only count.
+
+## 🎛️ Face API (v1.20, opt-in)
+
+Lets an agent drive the face live, with no app reload. It is off unless the build sets `FACE_API_TOKEN`:
+
+```sh
+FACE_API_TOKEN=$(openssl rand -hex 24) FACE_API_PORT=8765 \
+APP_ID=dev.orion.grokbotface.live \
+KEYSTORE=~/path/to/kept.keystore android/build.sh
+```
+
+- `APP_ID` installs a second copy beside the normal app ("Grok Bot Face Live").
+- `FACE_API_CODE=1` also enables the `scene` tool, which runs the caller's JavaScript in the page with full page privileges. That is remote code execution gated only by the token; leave it off unless you want it.
+
+Endpoints (all but health need `Authorization: Bearer <token>`):
+
+| | |
+|---|---|
+| `GET /v1/health` | `{"ok":true,"version":..,"attached":bool}` |
+| `GET /v1/tools` | tool list with argument shapes |
+| `GET /v1/state` | theme, sleep, current move, active effects, built-in move names, canvas size |
+| `POST /v1/call` | `{"tool":"animate","args":{...}}` |
+
+Tools:
+
+- `pose`: hold a face pose.
+- `animate`: keyframes plus oscillators on any face or eye field.
+- `move`: play a built-in move.
+- `look`: point the gaze.
+- `color`: tint the eyes.
+- `artifact`: draw a heart, star, spark, ring, rect, circle, text or emoji near the face, with keyframes.
+- `say`: caption, talking bob and optional mp3.
+- `scene`: per-frame drawing code.
+- `clear`: stop every effect.
+- `state`.
+
+Every value is clamped. Every effect expires within 30 s and the face goes back to normal. Calls answer `busy` during rock-paper-scissors and 503 when no face is on screen. `tests/v120-face-api.js` covers the page side.
+
 ## 🗂️ Repo layout
 
 ```

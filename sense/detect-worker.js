@@ -4,6 +4,7 @@
 // Receives one downscaled camera frame at a time as a transferred ImageBitmap, returns only a
 // few numbers (face boxes, blendshape scores, hand point, brightness). Frames are closed right
 // after use; nothing is kept, stored, or sent anywhere.
+import { attention } from './attn.mjs';   // v1.21 eye contact
 const BASE = new URL('./', import.meta.url).href;
 // The wasm loader is a UMD script; module workers have no importScripts, so MediaPipe falls back
 // to self.import(url). Evaluate the (bundled, same-origin) loader in global scope instead.
@@ -62,7 +63,7 @@ function detect(bmp, ms, wantHands, wantLum) {
     const a = lm[33], b = lm[263];
     faces.push({ x0, y0, x1, y1, jaw: bs.jawOpen || 0,
       smile: ((bs.mouthSmileLeft || 0) + (bs.mouthSmileRight || 0)) / 2, blinkL: bs.eyeBlinkLeft || 0, blinkR: bs.eyeBlinkRight || 0,
-      squint: ((bs.eyeSquintLeft || 0) + (bs.eyeSquintRight || 0)) / 2, roll: Math.atan2(b.y - a.y, b.x - a.x) });
+      squint: ((bs.eyeSquintLeft || 0) + (bs.eyeSquintRight || 0)) / 2, roll: Math.atan2(b.y - a.y, b.x - a.x), att: attention(lm, bs) });
   });
   let hand;                                   // undefined = not run this frame
   if (gestRec && wantHands) {

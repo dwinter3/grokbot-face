@@ -1631,7 +1631,7 @@ function faceCenter() { return lay || layout(); }
 const SENSE = { ready: false, cam: false, mic: false, faces: [] };
 let debug = Q.get('debug') === '1';
 const sv = { lastFaceAt: -999, smiling: false, jawOpen: false, close: false, blinkPrev: false, cd: {},
-  clapSeq: 0, waveSeq: 0, beatSeq: 0, wakeSeq: 0, launchAt: 0, jawOpenAt: 0, jawFired: false, bobAt: -9, glanceIdx: 0, glanceNext: 0, pending: null, perkLook: 0 };
+  clapSeq: 0, waveSeq: 0, beatSeq: 0, wakeSeq: 0, launchAt: 0, jawOpenAt: 0, jawFired: false, bobAt: -9, glanceIdx: 0, glanceNext: 0, pending: null, perkLook: 0, contactSeq: 0, contactAt: -9 };
 const cool = (k, sec) => { if ((sv.cd[k] || -99) > now) return false; sv.cd[k] = now + sec; return true; };
 const engaged = () => now - sv.lastFaceAt < 90;
 // camera frames are unmirrored: a person on the image's left stands to the screen's right
@@ -1723,6 +1723,7 @@ function presUpdate() {
     if (!voice && pres.pauseAt && now - pres.pauseAt > PRES.pauseNodSec && now - pres.nodAt > 1.2) { pres.nodAt = now; pres.pauseAt = 0; }
     if (now > pres.curiousNext) { if (pres.curiousNext && !move) presTrigger('curious tilt', 'curious'); pres.curiousNext = now + rnd(...PRES.curiousEvery); }
   }
+  if (!wasTalking && pres.talking) addrCheck();                     // v1.21: started talking while looking at me?
   if (wasTalking && !pres.talking) presTrigger('mm-hm', 'mmhm');
   pres.voiceOn = voice;
   // ---- music
@@ -1756,10 +1757,34 @@ function presUpdate() {
     }
   }
 }
+// ---- v1.21 addressed speech: eye contact + talking = "he must mean me". A fixed rule; the mode
+// decides what happens. shadow (default) only counts, so the rule can be checked against real days
+// before it acts; on does what "hey Grok Bot" does (open the Grok Bot app, which takes the mic).
+const ADDR_MODES = ['off', 'shadow', 'on'];
+const ADDR = { minContactSec: 0.3, cooldownSec: 20 };
+const addr = { mode: (() => { const q = Q.get('addressed'); let m = null; try { m = localStorage.getItem('grokbot.addressed'); } catch (e) {} return ADDR_MODES.includes(q) ? q : ADDR_MODES.includes(m) ? m : 'on'; })(),
+  seq: 0, acted: 0, lastAt: -99, last: null };
+function addrView() { return { mode: addr.mode, seq: addr.seq, acted: addr.acted, last: addr.last }; }
+function addrCheck() {
+  if (addr.mode === 'off' || !SENSE.cam || !SENSE.contact) return false;
+  const contactFor = now - sv.contactAt;
+  if (contactFor < ADDR.minContactSec || now - addr.lastAt < ADDR.cooldownSec || rps.on || sleeping) return false;
+  addr.seq++; addr.lastAt = now;
+  addr.last = { contactFor: +contactFor.toFixed(1), mode: addr.mode, at: Date.now() };
+  if (addr.mode === 'on') { addr.acted++; move = null; play('wakeword'); sv.launchAt = now + 0.8; }
+  return true;
+}
+
 function presApply(s) {                                            // continuous poses, blended by the springs
   if (!SENSE.ready || sleeping) return;
   const faces = SENSE.cam ? (SENSE.faces || []) : [];
   if (pres.state === 'present' && !move) { s.L.h *= 1.04; s.R.h *= 1.04; }   // attentive
+  if (SENSE.contactSeq !== sv.contactSeq) { sv.contactSeq = SENSE.contactSeq; sv.contactAt = now; lastInput = now; }
+  if (SENSE.contact && SENSE.cam && !move) {                       // v1.21 eye contact: "you mean me?"
+    const k = now - sv.contactAt, perk = k < 0.5 ? Math.sin(k / 0.5 * Math.PI) : 0;
+    s.L.h *= 1.05 + 0.12 * perk; s.R.h *= 1.05 + 0.12 * perk; s.fy -= 2 * perk; s.fs *= 1.02;
+    if (k > 2.5) { s.L.happy = Math.max(s.L.happy, 0.3); s.R.happy = Math.max(s.R.happy, 0.3); }   // a warm look back
+  }
   if (pres.state === 'leaving' && !move) {                         // sad: watch the spot they left, droopy eyes
     const t = now - pres.leftAt, k = clamp(t / 1.5, 0, 1) * (1 - clamp((t - PRES.sadSec + 3) / 3, 0, 1));
     if (pres.lastPos && t < 6) { const l = faceLook(pres.lastPos); s.lx = l.x; s.ly = l.y + 0.2; }
@@ -1876,7 +1901,7 @@ function drawDebug() {
     `render ${perfStats ? perfStats.fps.toFixed(1) + ' fps  p50 ' + perfStats.p50.toFixed(1) + ' p90 ' + perfStats.p90.toFixed(1) + ' p99 ' + perfStats.p99.toFixed(1) + ' ms  jank ' + perfStats.jank.toFixed(1) + '%' : '...'}  canvas ${W}x${H}  detect ${(S.detMs || 0).toFixed(1)}ms (main ${(S.mainBlockMs || 0).toFixed(1)}ms)`,
     `presence ${pres.state} ${(now - pres.since).toFixed(0)}s${pres.talking ? ' TALKING' : ''}${pres.music ? ' MUSIC' : ''}${pres.leanIn ? ' LEAN-IN' : ''}${pres.drowsy ? ' DROWSY' : ''}${(S.faces || []).length > 1 ? ' COMPANY' : ''}  jawAct ${f3(S.faces && S.faces[0] && S.faces[0].jawAct)}  bright ${f2(S.bright)}  last: ${pres.lastTrigger || '-'} ${pres.lastTriggerAt ? (now - pres.lastTriggerAt).toFixed(0) + 's ago' : ''}`,
     `wake ${S.wakeEngine || '-'}  partial "${S.wakePartial || ''}"  last "${S.wakeLast || ''}" ${f2(S.wakeConf)}  hits ${S.wakeSeq || 0}`,
-    `theme ${theme}${theme === 'chars' ? ' [' + cast.map(c => c.name).join(', ') + ']' : ''}  ${sleeping ? 'asleep' : 'awake'}  move ${move ? move.name : '-'}  engaged ${engaged() ? 'Y' : 'n'}`,
+    `theme ${theme}${theme === 'chars' ? ' [' + cast.map(c => c.name).join(', ') + ']' : ''}  ${sleeping ? 'asleep' : 'awake'}  move ${move ? move.name : '-'}  engaged ${engaged() ? 'Y' : 'n'}  contact ${S.contact ? 'Y' : 'n'} #${S.contactSeq || 0}${S.att ? ` yaw ${f2(S.att.yaw)} pitch ${f2(S.att.pitch)} gaze ${f2(S.att.gx)},${f2(S.att.gy)}` : ''}`,
     S.err ? `err ${S.err}` : '',
   ].filter(Boolean);
   const fs = 1.9 * U; ctx.font = `${fs}px ui-monospace,Menlo,monospace`; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
@@ -1944,6 +1969,184 @@ function perfStatsCalc() {
   return { fps: 1000 * n / sum, p50: a[Math.floor(n * 0.5)], p90: a[Math.floor(n * 0.9)], p99: a[Math.floor(n * 0.99)], max: a[n - 1], jank };
 }
 let last = -1;
+// ---------- v1.20 Face API: live control by an agent (build-time opt-in: android/build.sh FACE_API_TOKEN) ----------
+// The Java side (FaceApi.java) serves HTTP on the LAN/tailnet with a bearer token and calls
+// grokbotApi.call(json). Every effect expires (max 30 s) and the face goes back to being itself.
+// The fixed tools only write face state and return no camera or mic data. The scene tool (FACE_API_CODE=1
+// builds only) is different: it runs the caller's JavaScript in this page with the page's full privileges
+// (camera/mic once granted, the GrokBotFace bridge). It is token-gated remote code execution, not a sandbox.
+const API = { pose: null, anim: null, look: null, col: null, arts: new Map(), say: null, scene: null, sceneErr: '', calls: 0, lastTool: '', lastAt: -1e9 };
+const API_FACE = { fx: [-60, 60], fy: [-60, 60], frot: [-3.2, 3.2], fs: [0.2, 2.5], bsq: [-0.45, 0.45], lx: [-1.5, 1.5], ly: [-1.5, 1.5] };
+const API_EYE = { w: [0.03, 3], h: [0.03, 3], dx: [-40, 40], dy: [-40, 40], rot: [-3.2, 3.2], happy: [0, 1], lid: [0, 1] };
+const API_PATHS = (() => { const m = Object.create(null); for (const k in API_FACE) m[k] = API_FACE[k]; for (const sd of ['L', 'R', 'eyes']) for (const k in API_EYE) m[sd + '.' + k] = API_EYE[k]; return m; })();
+const API_MAX_DUR = 30;
+const apiNum = (v, d) => { v = +v; return isFinite(v) ? v : d; };
+const apiDur = (v, d) => clamp(apiNum(v, d), 0.1, API_MAX_DUR);
+const apiColor = v => typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v) ? v : null;
+function apiFlat(src) {                                            // {fx, L:{w}, eyes:{happy}} or {"L.w": ..} -> clamped flat map
+  const o = {}; if (!src || typeof src !== 'object') return o;
+  for (const k in src) {
+    const v = src[k];
+    if (v && typeof v === 'object' && (k === 'L' || k === 'R' || k === 'eyes')) { for (const e in v) { const p = k + '.' + e; if (API_PATHS[p]) o[p] = clamp(apiNum(v[e], 0), API_PATHS[p][0], API_PATHS[p][1]); } }
+    else if (API_PATHS[k]) o[k] = clamp(apiNum(v, 0), API_PATHS[k][0], API_PATHS[k][1]);
+  }
+  return o;
+}
+function apiGet(s, p) { const i = p.indexOf('.'); if (i < 0) return s[p]; const sd = p.slice(0, i), k = p.slice(i + 1); return sd === 'eyes' ? (s.L[k] + s.R[k]) / 2 : s[sd][k]; }
+function apiSet(s, p, v) { const i = p.indexOf('.'); if (i < 0) { s[p] = v; return; } const sd = p.slice(0, i), k = p.slice(i + 1); if (sd === 'eyes') { s.L[k] = v; s.R[k] = v; } else s[sd][k] = v; }
+function apiEnv(t, dur) { const f = Math.min(0.3, dur / 4); return ease(t / f) * (1 - ease((t - (dur - f)) / f)); }
+function apiActive() { return !!(API.pose || API.anim || API.look || API.col || API.arts.size || API.say || API.scene); }
+function apiExpire() {
+  const live = x => x && now - x.start < x.dur;
+  if (!live(API.pose)) API.pose = null; if (!live(API.anim)) API.anim = null; if (!live(API.look)) API.look = null;
+  if (!live(API.col)) API.col = null; if (!live(API.say)) { if (API.say && API.say.audio) { try { API.say.audio.pause(); URL.revokeObjectURL(API.say.url); } catch (e) {} } API.say = null; }
+  if (!live(API.scene)) API.scene = null;
+  for (const [id, a] of API.arts) if (!live(a)) API.arts.delete(id);
+}
+function apiApply(s) {                                             // after every other modifier: the agent has the last word
+  apiExpire();
+  if (!apiActive()) return;
+  nextMoveAt = Math.max(nextMoveAt, now + 2); nextThemeAt = Math.max(nextThemeAt, now + 10); lastInput = now;
+  if (API.pose) {
+    const p = API.pose, w = apiEnv(now - p.start, p.dur);
+    for (const k in p.v) apiSet(s, k, apiGet(s, k) + (p.v[k] - apiGet(s, k)) * w);
+    if (p.k) s.k = p.k; s.noBlink = s.noBlink || p.noBlink;
+  }
+  if (API.anim) {
+    const a = API.anim, t0 = now - a.start, t = a.loop ? t0 % a.period : t0, w = apiEnv(t0, a.dur), K = a.keys;
+    if (K.length) {
+      let i = 0; while (i < K.length - 1 && K[i + 1].t <= t) i++;
+      const A = K[i], B = K[Math.min(i + 1, K.length - 1)], f = B.t > A.t ? ease((t - A.t) / (B.t - A.t)) : 0;
+      for (const k of a.paths) {
+        const va = A.v[k] != null ? A.v[k] : apiGet(s, k), vb = B.v[k] != null ? B.v[k] : va;
+        apiSet(s, k, apiGet(s, k) + (va + (vb - va) * f - apiGet(s, k)) * w);
+      }
+    }
+    for (const o of a.osc) if (t0 >= o.from && t0 <= o.to) apiSet(s, o.p, clamp(apiGet(s, o.p) + o.amp * Math.sin(2 * Math.PI * o.hz * t0 + o.phase) * w, API_PATHS[o.p][0], API_PATHS[o.p][1]));
+    if (a.k) s.k = a.k; if (a.noBlink) s.noBlink = true;
+  }
+  if (API.say && API.say.talk) {                                   // talking bob; follows the voice when there is one
+    const t = now - API.say.start, lvl = API.say.level != null ? API.say.level : 0.5 + 0.5 * Math.abs(Math.sin(t * 9));
+    s.fy -= 1.6 * lvl * apiEnv(t, API.say.dur); s.L.h *= 1 + 0.06 * lvl; s.R.h *= 1 + 0.06 * lvl;
+  }
+  if (API.look) { const w = apiEnv(now - API.look.start, API.look.dur); s.lx += (API.look.x - s.lx) * w; s.ly += (API.look.y - s.ly) * w; }
+}
+function apiFaceColor(col) { return API.col ? API.col.v : col; }
+function apiDraw() {                                               // overlays, drawn after the look (device px)
+  apiExpire();                                                     // also runs while asleep, when apiApply does not
+  if (!API.arts.size && !API.say && !API.scene) return;
+  const L = lay || {}; ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (const a of API.arts.values()) {
+    const t = now - a.start, w = apiEnv(t, a.dur); let st = a.base;
+    if (a.keys.length) { let i = 0; while (i < a.keys.length - 1 && a.keys[i + 1].t <= t) i++; const A = a.keys[i], B = a.keys[Math.min(i + 1, a.keys.length - 1)], f = B.t > A.t ? ease((t - A.t) / (B.t - A.t)) : 0; st = {}; for (const k in a.base) st[k] = (A[k] != null ? A[k] : a.base[k]) + (((B[k] != null ? B[k] : (A[k] != null ? A[k] : a.base[k]))) - (A[k] != null ? A[k] : a.base[k])) * f; }
+    const x = (L.x || W / 2) + st.x * U, y = (L.y || H / 2) + st.y * U, sz = st.size * U;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(st.rot); ctx.globalAlpha = clamp(st.alpha * w, 0, 1); ctx.fillStyle = a.color; ctx.strokeStyle = a.color;
+    if (a.kind === 'text' || a.kind === 'emoji') { ctx.font = `700 ${sz}px ${FONT_T}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(a.text, 0, 0); }
+    else if (a.kind === 'circle') { ctx.beginPath(); ctx.arc(0, 0, sz / 2, 0, 7); ctx.fill(); }
+    else if (a.kind === 'ring') { ctx.lineWidth = Math.max(2, sz * 0.08); ctx.beginPath(); ctx.arc(0, 0, sz / 2, 0, 7); ctx.stroke(); }
+    else if (a.kind === 'rect') { ctx.fillRect(-sz / 2, -sz / 2, sz, sz); }
+    else if (a.kind === 'heart') { const r = sz / 4; ctx.beginPath(); ctx.moveTo(0, r * 1.6); ctx.bezierCurveTo(-r * 2.6, -r * 0.2, -r * 1.2, -r * 2.4, 0, -r * 0.9); ctx.bezierCurveTo(r * 1.2, -r * 2.4, r * 2.6, -r * 0.2, 0, r * 1.6); ctx.fill(); }
+    else if (a.kind === 'star' || a.kind === 'spark') { const n = a.kind === 'star' ? 5 : 4, r1 = sz / 2, r2 = a.kind === 'star' ? sz / 5 : sz / 9; ctx.beginPath(); for (let i = 0; i < n * 2; i++) { const r = i % 2 ? r2 : r1, an = i * Math.PI / n - Math.PI / 2; ctx.lineTo(Math.cos(an) * r, Math.sin(an) * r); } ctx.closePath(); ctx.fill(); }
+    ctx.restore();
+  }
+  if (API.scene) {
+    const sc = API.scene, t = now - sc.start, t0 = performance.now();
+    ctx.save(); ctx.globalAlpha = apiEnv(t, sc.dur);
+    try { sc.fn(ctx, t, W, H, U, { x: L.x || W / 2, y: L.y || H / 2, sep: SEP * U, fs: cur.fs, rot: cur.frot, color: apiFaceColor(L.col || '#fff'), lx: cur.lx, ly: cur.ly }); }
+    catch (e) { API.sceneErr = String(e && e.message || e).slice(0, 200); API.scene = null; }
+    ctx.restore();
+    const ms = performance.now() - t0; if (API.scene) { sc.slow = ms > 12 ? sc.slow + 1 : 0; if (sc.slow > 20) { API.sceneErr = 'too slow (>12 ms a frame)'; API.scene = null; } }
+  }
+  if (API.say && API.say.caption) {
+    const t = now - API.say.start, w = apiEnv(t, API.say.dur), px = 4.2 * U;
+    ctx.globalAlpha = w; ctx.font = `600 ${px}px ${FONT_T}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const words = API.say.text.split(/\s+/), lines = []; let cur_ = '';
+    for (const wd of words) { const tryL = cur_ ? cur_ + ' ' + wd : wd; if (ctx.measureText(tryL).width > W * 0.84 && cur_) { lines.push(cur_); cur_ = wd; } else cur_ = tryL; }
+    if (cur_) lines.push(cur_);
+    const y0 = H - 16 * U - (lines.length - 1) * px * 1.25;
+    ctx.fillStyle = '#fff'; lines.slice(0, 4).forEach((ln, i) => ctx.fillText(ln, W / 2, y0 + i * px * 1.25));
+  }
+  ctx.restore();
+}
+function apiWake() {                                               // take the stage: wake, leave games/news, stop the current move
+  if (sleeping) { sleeping = false; }
+  lastInput = now; nextMoveAt = Math.max(nextMoveAt, now + 2);
+  if (!['pills', 'blob'].includes(theme) && !trans) switchTheme('pills');
+  if (advShow || adv) advCancel();
+  move = null;
+}
+const API_TOOLS = {
+  pose: 'Hold a face pose. {pose:{fx,fy,frot,fs,bsq,lx,ly,L:{w,h,dx,dy,rot,happy,lid},R:{..},eyes:{..}}, dur<=30, k?(spring 2..40), noBlink?}',
+  animate: 'Keyframed choreography. {dur<=30, loop?, period?, keys:[{t, ...pose fields}], osc:[{p:"fy"|"L.h"|"eyes.happy"|.., amp, hz<=12, phase?, from?, to?}], k?, noBlink?}',
+  move: 'Play a built-in move by name. {name}. See state.moves.',
+  look: 'Look somewhere. {x:-1.5..1.5, y:-1.5..1.5, dur}',
+  color: 'Tint the eyes. {color:"#RRGGBB", dur}',
+  artifact: 'Draw a shape/text near the face. {id?, kind:text|emoji|circle|ring|rect|heart|star|spark, text?, x,y (vmin from face centre), size (vmin), rot, alpha, color, dur, keys?:[{t,x,y,size,rot,alpha}]}',
+  say: 'Caption and talk. {text<=240, dur?, caption?:true, talk?:true, audio_base64?(mp3)}',
+  scene: 'Bespoke drawing code, run every frame: body of function(c, t, W, H, U, face). Canvas 2D only. {code<=20000 chars, dur<=30}',
+  clear: 'Stop every API effect now.',
+  state: 'Current theme, sleep, move, API effects, built-in moves, canvas size, sensing (eye contact, addressed speech).',
+  addressed: 'Eye contact + talking = "he means me". {mode: "off"|"shadow"|"on"}. shadow only counts; on opens Grok Bot like the wake word.',
+  tools: 'This list.',
+};
+function apiCall(tool, a) {
+  a = a && typeof a === 'object' ? a : {};
+  if (tool === 'tools') return { ok: true, tools: API_TOOLS };
+  if (tool === 'state') return { ok: true, theme, sleeping, move: move && move.name, rps: !!rps.on, api: { active: apiActive(), pose: !!API.pose, anim: !!API.anim, say: !!API.say, scene: !!API.scene, artifacts: [...API.arts.keys()], sceneErr: API.sceneErr }, moves: Object.keys(M), canvas: { W, H, U }, calls: API.calls, sense: SENSE.ready ? { cam: !!SENSE.cam, mic: !!SENSE.mic, faces: (SENSE.faces || []).length, contact: !!SENSE.contact, contactSeq: SENSE.contactSeq || 0, contactFor: SENSE.contact ? +(now - sv.contactAt).toFixed(1) : 0, looking: !!SENSE.lookingRaw, addressed: addrView(), att: SENSE.att ? { yaw: +SENSE.att.yaw.toFixed(2), pitch: +SENSE.att.pitch.toFixed(2), gx: +SENSE.att.gx.toFixed(2), gy: +SENSE.att.gy.toFixed(2) } : null, loud: !!SENSE.loud } : null };
+  if (tool === 'clear') { for (const k of ['pose', 'anim', 'look', 'col', 'scene']) API[k] = null; if (API.say) API.say.dur = 0; API.arts.clear(); return { ok: true }; }
+  if (tool === 'addressed') { if (!ADDR_MODES.includes(a.mode)) return { ok: false, error: 'mode must be off, shadow or on' }; addr.mode = a.mode; try { localStorage.setItem('grokbot.addressed', a.mode); } catch (e) {} return { ok: true, addressed: addrView() }; }
+  if (rps.on) return { ok: false, error: 'busy: rock-paper-scissors in progress' };
+  API.calls++; API.lastTool = tool; API.lastAt = now;
+  if (tool === 'pose') { apiWake(); API.pose = { v: apiFlat(a.pose || a), start: now, dur: apiDur(a.dur, 3), k: a.k ? clamp(apiNum(a.k, 10), 2, 40) : 0, noBlink: !!a.noBlink }; return { ok: true, fields: Object.keys(API.pose.v) }; }
+  if (tool === 'animate') {
+    apiWake();
+    const dur = apiDur(a.dur, 3), keys = (Array.isArray(a.keys) ? a.keys : []).slice(0, 60).map(k => ({ t: clamp(apiNum(k && k.t, 0), 0, API_MAX_DUR), v: apiFlat(k) })).sort((x, y) => x.t - y.t);
+    const paths = [...new Set(keys.flatMap(k => Object.keys(k.v)))];
+    const osc = (Array.isArray(a.osc) ? a.osc : []).slice(0, 16).filter(o => o && API_PATHS[o.p]).map(o => { const r = API_PATHS[o.p]; return { p: o.p, amp: clamp(apiNum(o.amp, 0), -(r[1] - r[0]), r[1] - r[0]), hz: clamp(apiNum(o.hz, 1), 0, 12), phase: apiNum(o.phase, 0), from: clamp(apiNum(o.from, 0), 0, dur), to: clamp(apiNum(o.to, dur), 0, dur) }; });
+    const period = keys.length ? Math.max(0.1, apiNum(a.period, keys[keys.length - 1].t || dur)) : dur;
+    API.anim = { keys, paths, osc, dur, loop: !!a.loop, period, start: now, k: a.k ? clamp(apiNum(a.k, 10), 2, 40) : 0, noBlink: a.noBlink !== false };
+    return { ok: true, keys: keys.length, osc: osc.length, paths };
+  }
+  if (tool === 'move') { if (typeof a.name !== 'string' || !Object.prototype.hasOwnProperty.call(M, a.name)) return { ok: false, error: 'unknown move', moves: Object.keys(M) }; apiWake(); play(a.name); return { ok: true }; }
+  if (tool === 'look') { apiWake(); API.look = { x: clamp(apiNum(a.x, 0), -1.5, 1.5), y: clamp(apiNum(a.y, 0), -1.5, 1.5), start: now, dur: apiDur(a.dur, 2) }; return { ok: true }; }
+  if (tool === 'color') { const c = apiColor(a.color); if (!c) return { ok: false, error: 'color must be #hex' }; apiWake(); API.col = { v: c, start: now, dur: apiDur(a.dur, 5) }; return { ok: true }; }
+  if (tool === 'artifact') {
+    const kinds = ['text', 'emoji', 'circle', 'ring', 'rect', 'heart', 'star', 'spark'];
+    if (!kinds.includes(a.kind)) return { ok: false, error: 'kind must be one of ' + kinds.join(',') };
+    if (API.arts.size >= 24 && !API.arts.has(a.id)) return { ok: false, error: 'too many artifacts (24); clear some' };
+    const id = String(a.id || 'a' + API.calls).slice(0, 40);
+    const base = { x: clamp(apiNum(a.x, 0), -150, 150), y: clamp(apiNum(a.y, -30), -150, 150), size: clamp(apiNum(a.size, 10), 0.5, 150), rot: apiNum(a.rot, 0), alpha: clamp(apiNum(a.alpha, 1), 0, 1) };
+    const keys = (Array.isArray(a.keys) ? a.keys : []).slice(0, 40).map(k => { const o = { t: clamp(apiNum(k && k.t, 0), 0, API_MAX_DUR) }; for (const f of ['x', 'y', 'size', 'rot', 'alpha']) if (k && k[f] != null) o[f] = apiNum(k[f], base[f]); return o; }).sort((p, q) => p.t - q.t);
+    API.arts.set(id, { kind: a.kind, text: String(a.text || (a.kind === 'emoji' ? '✨' : '')).slice(0, 40), color: apiColor(a.color) || '#ffffff', base, keys, start: now, dur: apiDur(a.dur, 4) });
+    return { ok: true, id };
+  }
+  if (tool === 'say') {
+    const text = String(a.text || '').replace(/\s+/g, ' ').trim().slice(0, 240); if (!text) return { ok: false, error: 'text required' };
+    apiWake(); if (API.say && API.say.audio) { try { API.say.audio.pause(); } catch (e) {} }
+    const say = { text, caption: a.caption !== false, talk: a.talk !== false, start: now, dur: apiDur(a.dur, clamp(text.length * 0.065, 2, 15)), level: null };
+    if (typeof a.audio_base64 === 'string' && a.audio_base64.length < 2e6) {
+      try {
+        const bin = atob(a.audio_base64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        say.url = URL.createObjectURL(new Blob([u8], { type: 'audio/mpeg' })); say.audio = new Audio(say.url);
+        say.audio.onloadedmetadata = () => { if (isFinite(say.audio.duration)) say.dur = clamp(say.audio.duration + 0.6, 1, API_MAX_DUR); };
+        say.audio.play().catch(e => { API.sceneErr = 'audio: ' + (e && e.name); });
+      } catch (e) { return { ok: false, error: 'bad audio_base64' }; }
+    }
+    API.say = say; play('mmhm'); return { ok: true, dur: say.dur };
+  }
+  if (tool === 'scene') {
+    if (!API_CODE) return { ok: false, error: 'scene code is disabled in this build (FACE_API_CODE=1 enables it)' };
+    const code = String(a.code || ''); if (!code || code.length > 20000) return { ok: false, error: 'code required, at most 20000 chars' };
+    let fn; try { fn = new Function('c', 't', 'W', 'H', 'U', 'face', '"use strict";\n' + code); } catch (e) { return { ok: false, error: 'compile: ' + String(e.message).slice(0, 200) }; }
+    apiWake(); API.sceneErr = ''; API.scene = { fn, start: now, dur: apiDur(a.dur, 6), slow: 0 }; return { ok: true };
+  }
+  return { ok: false, error: 'unknown tool', tools: Object.keys(API_TOOLS) };
+}
+const API_CODE = /*FACE_API_CODE*/false;
+window.grokbotApi = {
+  _peek() { return JSON.parse(JSON.stringify({ pose: API.pose && { v: API.pose.v, dur: API.pose.dur }, osc: API.anim ? API.anim.osc : [], arts: [...API.arts].map(([id, x]) => ({ id, base: x.base, color: x.color })), sayLen: API.say ? API.say.text.length : 0, cur: { fs: cur.fs, happy: cur.L.happy, eh: cur.L.h } })); },   // read-only, for tests
+  call(json) { try { const r = JSON.parse(json); return JSON.stringify(apiCall(String(r.tool || ''), r.args)); } catch (e) { return JSON.stringify({ ok: false, error: 'bad request: ' + String(e && e.message || e).slice(0, 120) }); } } };
+
 function frame(ms) {
   requestAnimationFrame(frame);                                    // schedule first: a slow frame never delays the next request
   let dt = last < 0 ? 1 / 60 : (ms - last) / 1000; last = ms;
@@ -1996,6 +2199,7 @@ function frame(ms) {
     holdApply(s);
     bkApply(s);
     rpsApply(s);
+    apiApply(s);
   }
 
   // blinking
@@ -2016,6 +2220,7 @@ function frame(ms) {
   if (!newsPaused() && !rps.on) { pongUpdate(dt); advUpdate(); gamesUpdate(dt); }   // breaking takeover / v1.12 RPS freeze the look underneath
 
   draw(bl);
+  apiDraw();
 }
 
 function pill(ew, eh) {
@@ -2390,7 +2595,7 @@ function draw(bl) {
   else if (L.theme === 'pumpkin') drawPumpkin(L, bl);
   else if (L.theme === 'clock') drawClock(L, bl);
   else {
-  ctx.fillStyle = L.col; ctx.strokeStyle = L.col;
+  { const C = apiFaceColor(L.col); ctx.fillStyle = C; ctx.strokeStyle = C; }
   ctx.save(); ctx.translate(L.x, L.y); ctx.rotate(cur.frot); ctx.scale(cur.fs, cur.fs);
   if (L.blob) {
     ctx.scale(1 - cur.bsq * 0.5, 1 + cur.bsq * 0.5);

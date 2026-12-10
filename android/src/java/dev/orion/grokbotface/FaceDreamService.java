@@ -31,14 +31,14 @@ public class FaceDreamService extends DreamService {
     @Override
     public void onDreamingStarted() {
         super.onDreamingStarted();
-        if (web != null) { web.onResume(); FaceWeb.senseStart(web); }
+        if (web != null) { web.onResume(); FaceWeb.senseStart(web); FaceApi.attach(web); }
         if (mic != null) mic.setActive(true);
     }
 
     @Override
     public void onDreamingStopped() {
         if (mic != null) mic.setActive(false);
-        if (web != null) { FaceWeb.senseStop(web); web.onPause(); }
+        if (web != null) { FaceApi.detach(web); FaceWeb.senseStop(web); web.onPause(); }
         super.onDreamingStopped();
     }
 
