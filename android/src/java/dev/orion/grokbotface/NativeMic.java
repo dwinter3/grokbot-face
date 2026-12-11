@@ -34,7 +34,31 @@ final class NativeMic {
     volatile double lastConf;
     volatile int wakeSeq;
 
-    NativeMic(Context ctx) { this.ctx = ctx.getApplicationContext(); }
+    NativeMic(Context ctx) { this.ctx = ctx.getApplicationContext(); VoiceLink.bindMic(this); }
+
+    // v1.22 pre-roll: the last 1.5 s of mic audio, kept in memory only (overwritten continuously, never stored)
+    private final short[] ring = new short[RATE * 3 / 2];
+    private int ringPos;
+    private boolean ringFull;
+
+    private void ringPut(short[] buf, int n) {
+        for (int i = 0; i < n; i++) { ring[ringPos++] = buf[i]; if (ringPos == ring.length) { ringPos = 0; ringFull = true; } }
+    }
+
+    /** Oldest-first copy of the pre-roll; called from the mic loop thread only. */
+    short[] preroll() {
+        int len = ringFull ? ring.length : ringPos;
+        short[] out = new short[len];
+        if (ringFull) { System.arraycopy(ring, ringPos, out, 0, ring.length - ringPos); System.arraycopy(ring, 0, out, ring.length - ringPos, ringPos); }
+        else System.arraycopy(ring, 0, out, 0, ringPos);
+        return out;
+    }
+
+    /** v1.22: a voice session began (wake word, addressed speech or a kick from the Mac). */
+    void voiceStarted() { if (!running && active) main.post(this::start); }
+
+    /** v1.22: the voice session ended; hold the wake word off for a moment so the reply's tail can't re-trigger. */
+    void voiceEnded() { cooldownUntil = Math.max(cooldownUntil, now() + 2); }
 
     static double now() { return SystemClock.elapsedRealtime() / 1000.0; }
 
@@ -71,9 +95,12 @@ final class NativeMic {
             short[] buf = new short[RATE / 10];                                  // 100 ms chunks
             int partialEvery = 0;
             while (running) {
-                int n = rec.read(buf, 0, buf.length);
+                boolean voice = VoiceLink.streaming();
+                int n = rec.read(buf, 0, voice ? RATE / 25 : buf.length);   // 40 ms chunks while streaming
                 if (n <= 0) continue;
                 an.process(buf, n);
+                if (voice) { VoiceLink.micChunk(buf, n); continue; }       // no wake word mid-session
+                ringPut(buf, n);
                 if (vosk == null) {
                     Model m = VoskHolder.model();
                     if (m != null) { vosk = new Recognizer(m, RATE, WakeWord.GRAMMAR); vosk.setWords(true); engine = "vosk"; }
@@ -103,6 +130,7 @@ final class NativeMic {
     private void onWake() {
         cooldownUntil = now() + WakeWord.COOLDOWN_SEC;
         wakeSeq++;
+        if (VoiceLink.begin("wake")) return;   // v1.22: the Mac's voice loop answers; keep the mic
         running = false;                 // leave the loop -> AudioRecord released in finally
         // if the app doesn't get launched (or the user comes back), resume listening later
         main.postDelayed(() -> { if (active) start(); }, (long) (WakeWord.COOLDOWN_SEC * 1000));
@@ -118,7 +146,7 @@ final class NativeMic {
          .append(",\"clapSeq\":").append(a.clapSeq).append(",\"beatSeq\":").append(a.beatSeq)
          .append(",\"wakeSeq\":").append(wakeSeq).append(",\"engine\":\"").append(esc(engine))
          .append("\",\"partial\":\"").append(esc(partial)).append("\",\"last\":\"").append(esc(lastText))
-         .append("\",\"lastConf\":").append(f(lastConf)).append('}');
+         .append("\",\"lastConf\":").append(f(lastConf)).append(",\"voice\":").append(VoiceLink.poll()).append('}');
         return b.toString();
     }
 

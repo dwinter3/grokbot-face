@@ -101,6 +101,14 @@ final class FaceWeb {
 
         @JavascriptInterface
         public String pollMic() { return mic == null ? "{\"on\":false}" : mic.poll(); }
+
+        /** v1.22: the companion Mac's voice loop is connected. */
+        @JavascriptInterface
+        public boolean voiceReady() { return VoiceLink.connected(); }
+
+        /** v1.22: start a voice session (mic to the Mac); false when no link, so the page opens Grok Bot. */
+        @JavascriptInterface
+        public boolean voiceStart(String reason) { return VoiceLink.begin(reason); }
     }
 
     /** The only network host the page may reach (plan usage feed); null when the feature is off. */

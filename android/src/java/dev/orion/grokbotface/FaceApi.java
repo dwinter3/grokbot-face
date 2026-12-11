@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
  *   GET  /v1/tools    -> tool list
  *   GET  /v1/state    -> face state
  *   POST /v1/call     -> {"tool":"animate","args":{...}}
+ *   GET  /v1/voice    -> 101, then the v1.22 voice link (see VoiceLink)
  */
 final class FaceApi {
     private static final String TAG = "GrokBotFaceApi";
@@ -106,6 +107,7 @@ final class FaceApi {
                 return;
             }
             if (!authorized(auth)) { send(sock, 401, err("unauthorized")); return; }
+            if (method.equals("GET") && path.equals("/v1/voice")) { VoiceLink.serve(sock, new java.io.DataInputStream(in)); return; }
             if (len < 0 || len > MAX_BODY) { send(sock, 413, err("body too large")); return; }
             byte[] body = new byte[len];
             int got = 0; while (got < len) { int n = in.read(body, got, len - got); if (n < 0) break; got += n; }

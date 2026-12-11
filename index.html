@@ -494,6 +494,12 @@ function inRpsTap(x, y) {
   return !rps.on && (inr(miniRect) || (rps.inviteRect && now < rps.inviteRect.until && inr(rps.inviteRect)));
 }
 function inMark(x, y) { return !!markRect && Math.abs(x - markRect.x) < markRect.hw && Math.abs(y - markRect.y) < markRect.hh; }
+// v1.22: when the companion Mac's voice loop is linked, talk to it instead of opening the Grok Bot app.
+function voiceStart(why) {
+  if (SENSE.voice && SENSE.voice.on) return true;                  // the wake word already started it natively
+  const b = window.GrokBotFace;
+  try { return !!(b && typeof b.voiceStart === 'function' && b.voiceReady() && b.voiceStart(String(why || 'tap'))); } catch (e) { return false; }
+}
 function openGrokBot(delayMs) {
   let ok = false;
   const b = window.GrokBotFace;
@@ -1771,7 +1777,11 @@ function addrCheck() {
   if (contactFor < ADDR.minContactSec || now - addr.lastAt < ADDR.cooldownSec || rps.on || sleeping) return false;
   addr.seq++; addr.lastAt = now;
   addr.last = { contactFor: +contactFor.toFixed(1), mode: addr.mode, at: Date.now() };
-  if (addr.mode === 'on') { addr.acted++; move = null; play('wakeword'); sv.launchAt = now + 0.8; }
+  if (addr.mode === 'on') {
+    addr.acted++; move = null;
+    if (voiceStart('addressed')) play('mmhm');                     // v1.22: the Mac answers; start now, with pre-roll
+    else { play('wakeword'); sv.launchAt = now + 0.8; sv.launchWhy = 'addressed'; }
+  }
   return true;
 }
 
@@ -1858,9 +1868,9 @@ function senseBefore(s) {
     sv.wakeSeq = SENSE.wakeSeq; lastInput = now;
     if (sleeping) { sleeping = false; }
     if (trans) { trans = null; enter = 1; }
-    move = null; play('wakeword'); sv.launchAt = now + 0.8;
+    move = null; play('wakeword'); sv.launchAt = now + 0.8; sv.launchWhy = 'wake';
   }
-  if (sv.launchAt && now >= sv.launchAt) { sv.launchAt = 0; openGrokBot(0); }
+  if (sv.launchAt && now >= sv.launchAt) { sv.launchAt = 0; if (!voiceStart(sv.launchWhy)) openGrokBot(0); }
   if (sv.pending && now >= sv.pending.at) {
     if (!move && !sleeping && !trans) { play(sv.pending.name); sv.pending = null; }
     else if (now > sv.pending.at + 3) sv.pending = null;
@@ -2003,6 +2013,15 @@ function apiExpire() {
   if (!live(API.scene)) API.scene = null;
   for (const [id, a] of API.arts) if (!live(a)) API.arts.delete(id);
 }
+function voiceApply(s) {                                           // v1.22 voice session with the companion Mac
+  const vo = SENSE.ready && SENSE.voice;
+  if (!vo || !(vo.on || vo.play)) return;
+  if (sleeping) { sleeping = false; if (trans) { trans = null; enter = 1; } }   // a session wakes the face
+  lastInput = now; nextMoveAt = Math.max(nextMoveAt, now + 2);
+  if (!vo.play) { s.L.h *= 1.06; s.R.h *= 1.06; s.fs *= 1.01; return; }        // listening: attentive
+  const lvl = clamp(vo.lvl * 1.6, 0, 1);                                        // talking: bob with the voice
+  s.fy -= 1.6 * lvl; s.L.h *= 1 + 0.06 * lvl; s.R.h *= 1 + 0.06 * lvl;
+}
 function apiApply(s) {                                             // after every other modifier: the agent has the last word
   apiExpire();
   if (!apiActive()) return;
@@ -2086,13 +2105,13 @@ const API_TOOLS = {
   scene: 'Bespoke drawing code, run every frame: body of function(c, t, W, H, U, face). Canvas 2D only. {code<=20000 chars, dur<=30}',
   clear: 'Stop every API effect now.',
   state: 'Current theme, sleep, move, API effects, built-in moves, canvas size, sensing (eye contact, addressed speech).',
-  addressed: 'Eye contact + talking = "he means me". {mode: "off"|"shadow"|"on"}. shadow only counts; on opens Grok Bot like the wake word.',
+  addressed: 'Eye contact + talking = "he means me". {mode: "off"|"shadow"|"on"}. shadow only counts; on does what the wake word does: a voice session with the companion Mac when it is linked (v1.22), else open Grok Bot.',
   tools: 'This list.',
 };
 function apiCall(tool, a) {
   a = a && typeof a === 'object' ? a : {};
   if (tool === 'tools') return { ok: true, tools: API_TOOLS };
-  if (tool === 'state') return { ok: true, theme, sleeping, move: move && move.name, rps: !!rps.on, api: { active: apiActive(), pose: !!API.pose, anim: !!API.anim, say: !!API.say, scene: !!API.scene, artifacts: [...API.arts.keys()], sceneErr: API.sceneErr }, moves: Object.keys(M), canvas: { W, H, U }, calls: API.calls, sense: SENSE.ready ? { cam: !!SENSE.cam, mic: !!SENSE.mic, faces: (SENSE.faces || []).length, contact: !!SENSE.contact, contactSeq: SENSE.contactSeq || 0, contactFor: SENSE.contact ? +(now - sv.contactAt).toFixed(1) : 0, looking: !!SENSE.lookingRaw, addressed: addrView(), att: SENSE.att ? { yaw: +SENSE.att.yaw.toFixed(2), pitch: +SENSE.att.pitch.toFixed(2), gx: +SENSE.att.gx.toFixed(2), gy: +SENSE.att.gy.toFixed(2) } : null, loud: !!SENSE.loud } : null };
+  if (tool === 'state') return { ok: true, theme, sleeping, move: move && move.name, rps: !!rps.on, api: { active: apiActive(), pose: !!API.pose, anim: !!API.anim, say: !!API.say, scene: !!API.scene, artifacts: [...API.arts.keys()], sceneErr: API.sceneErr }, moves: Object.keys(M), canvas: { W, H, U }, calls: API.calls, sense: SENSE.ready ? { cam: !!SENSE.cam, mic: !!SENSE.mic, faces: (SENSE.faces || []).length, contact: !!SENSE.contact, contactSeq: SENSE.contactSeq || 0, contactFor: SENSE.contact ? +(now - sv.contactAt).toFixed(1) : 0, looking: !!SENSE.lookingRaw, addressed: addrView(), att: SENSE.att ? { yaw: +SENSE.att.yaw.toFixed(2), pitch: +SENSE.att.pitch.toFixed(2), gx: +SENSE.att.gx.toFixed(2), gy: +SENSE.att.gy.toFixed(2) } : null, loud: !!SENSE.loud, voice: SENSE.voice || null } : null };
   if (tool === 'clear') { for (const k of ['pose', 'anim', 'look', 'col', 'scene']) API[k] = null; if (API.say) API.say.dur = 0; API.arts.clear(); return { ok: true }; }
   if (tool === 'addressed') { if (!ADDR_MODES.includes(a.mode)) return { ok: false, error: 'mode must be off, shadow or on' }; addr.mode = a.mode; try { localStorage.setItem('grokbot.addressed', a.mode); } catch (e) {} return { ok: true, addressed: addrView() }; }
   if (rps.on) return { ok: false, error: 'busy: rock-paper-scissors in progress' };
@@ -2199,6 +2218,7 @@ function frame(ms) {
     holdApply(s);
     bkApply(s);
     rpsApply(s);
+    voiceApply(s);
     apiApply(s);
   }
 
