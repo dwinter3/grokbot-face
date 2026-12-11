@@ -112,7 +112,7 @@ final class NativeMic {
                     String text = WakeWord.text(res);
                     if (!text.isEmpty()) { lastText = text; lastConf = WakeWord.meanConf(res); }
                     partial = "";
-                    if (WakeWord.isWake(res) && now() >= cooldownUntil) { onWake(); break; }
+                    if (WakeWord.isWake(res) && now() >= cooldownUntil) { if (onWake()) break; }   // keep the mic for a voice session
                 } else if (++partialEvery % 3 == 0) {
                     partial = WakeWord.partial(vosk.getPartialResult());
                 }
@@ -127,13 +127,15 @@ final class NativeMic {
         }
     }
 
-    private void onWake() {
+    /** Returns true when the mic should be released (Grok Bot takes it), false for a voice session. */
+    private boolean onWake() {
         cooldownUntil = now() + WakeWord.COOLDOWN_SEC;
         wakeSeq++;
-        if (VoiceLink.begin("wake")) return;   // v1.22: the Mac's voice loop answers; keep the mic
+        if (VoiceLink.begin("wake")) return false;   // v1.22: the Mac's voice loop answers; keep the mic
         running = false;                 // leave the loop -> AudioRecord released in finally
         // if the app doesn't get launched (or the user comes back), resume listening later
         main.postDelayed(() -> { if (active) start(); }, (long) (WakeWord.COOLDOWN_SEC * 1000));
+        return true;
     }
 
     /** JSON snapshot polled by the page (~20 Hz). */
