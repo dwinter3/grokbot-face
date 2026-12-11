@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- v1.22 voice link (`VoiceLink.java`): the tablet is mic and speaker for a speech-to-speech session that runs on the companion Mac, so the model and its credentials never come here. The Mac opens an authenticated `GET /v1/voice` on the Face API (`Upgrade: omni-voice`), and the socket then carries frames `[type:1][length:3][payload]`.
+  - **Audio:** the mic goes out as 16 kHz PCM, in 40 ms chunks while streaming, only between a start and an end. Replies come back as 24 kHz PCM through an `AudioTrack` (assistant usage).
+  - **Half duplex:** while a reply plays, the mic sends silence, so the model never hears itself.
+  - **Triggers:** while the link is up, the wake word and addressed speech start a voice session instead of opening Grok Bot. Addressed speech starts at once and first sends the last 1.5 s of mic audio (an in-memory pre-roll, never stored), so the opening words count. With no link, both open Grok Bot as before.
+  - **Limits:** a 5 min cap per session on the tablet; one link at a time.
+  - **Face:** the face wakes, looks attentive while listening, and bobs with the reply's loudness. `state` reports `sense.voice {link, on, play, lvl, sessions, lastEnd}`.
+  - **Tests:** the Mac side is in omni-coach (`voice/`, `test/voice.test.ts`).
 - v1.21 eye contact (`sense/attn.mjs`): the face knows when you look at it. Head turn comes from three face points (nose tip vs. outer eye corners, roll removed) and eye direction from the eyeLook* blendshapes. "Contact" means roughly frontal, eyes centred and close enough, held for 0.35 s; it ends after 0.6 s of looking away, so blinks and glances don't break it.
   - On contact the eyes perk up, and a look held past 2.5 s gets a warm look back. The Face API `state` tool reports `sense.contact`, the episode count, how long contact has lasted, and the raw yaw, pitch and gaze numbers for tuning.
   - Only those numbers leave the detection worker; nothing is stored or sent. Tests: `tests/v121-attention.mjs` (node) and `tests/v121-attention-page.js`.

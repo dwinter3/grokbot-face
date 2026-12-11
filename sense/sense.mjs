@@ -95,6 +95,7 @@ export function init(S) {
       else { S.loud = false; S.beat = false; }
       if (d.clapSeq !== S.clapSeq) { S.clapSeq = d.clapSeq; S.clapAt = T(); }
       if (d.beatSeq !== S.beatSeq) { S.beatSeq = d.beatSeq; S.beatAt = T(); }
+      S.voice = d.voice || null;
       S.wakeSeq = d.wakeSeq; S.wakeEngine = d.engine; S.wakePartial = d.partial; S.wakeLast = d.last; S.wakeConf = d.lastConf;
     }, 50);
   }
